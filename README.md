@@ -29,6 +29,45 @@ The project applies the **Haversine distance metric** to geographical coordinate
 
 ---
 
+## 📸 Project Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <h3 align="center">1. Streamlit Dashboard</h3>
+      <img src="https://github.com/user-attachments/assets/c01a22ed-93a9-41b1-bfa4-56b34c39084d" width="100%">
+    </td>
+    <td width="50%">
+      <h3 align="center">2. CSV Files</h3>
+      <img src="https://github.com/user-attachments/assets/46bccb4b-c613-414c-b8f6-3f316ead0db4" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3 align="center">3. Incidents per Cluster</h3>
+      <img src="https://github.com/user-attachments/assets/8b145249-456b-4dea-bbb7-1145eec9af85" width="100%">
+    </td>
+    <td width="50%">
+      <h3 align="center">4. Incident Type Distribution</h3>
+      <img src="https://github.com/user-attachments/assets/a56b4ed6-ce00-4bdd-b62e-b8839cc85391" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <h3>5. Mumbai Hotspot Map</h3>
+      <img src="https://github.com/user-attachments/assets/c0810da7-d0ef-44ad-97ee-026c34a57457" width="85%">
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <h3>6. Parameter Comparison (Epsilon Sensitivity)</h3>
+      <img src="https://github.com/user-attachments/assets/a1a47844-5a82-410e-8f6c-115f6866bc7e" width="85%">
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 📌 Table of Contents
 
 <div align="center">
@@ -478,22 +517,6 @@ The documented selection approach prioritizes the highest valid Haversine silhou
 
 ---
 
-## 📸 Screenshots
-
-### Streamlit Dashboard
-
-<img width="1470" height="917" alt="image" src="https://github.com/user-attachments/assets/c01a22ed-93a9-41b1-bfa4-56b34c39084d" />
-
-
-### Small Epsilon Radius
-
-![Small Radius Clustering](screenshots/small_radius.png)
-
-### Large Epsilon Radius
-
-![Large Radius Clustering](screenshots/large_radius.png)
-
----
 
 ## 📈 Results and Analysis
 
@@ -552,31 +575,6 @@ Through this project, the following concepts were explored:
 - Interactive Data Visualization.
 - Streamlit Dashboard Development.
 - CSV Report Generation and Data Export.
-
----
-
-## 👨‍💻 Author
-
-**Yash Tambade**
-
-B.Tech Computer Science Student
-
-- GitHub: [@Yashhh710](https://github.com/Yashhh710)
-- LinkedIn: [Yash Tambade](https://www.linkedin.com/in/yash-tambade/)
-
----
-
-## ⭐ Support
-
-If you find this project interesting or useful, consider giving the repository a ⭐ on GitHub.
-
-Your support is appreciated!
-
----
-
-### 📄 License
-
-No license is currently specified in this repository. Check the repository's licensing before reusing or distributing the project.
 
 ---
 
