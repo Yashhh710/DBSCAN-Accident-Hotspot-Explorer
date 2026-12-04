@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DBSCAN Hotspot Explorer</title>
-<link rel="icon" type="image/png"
-href="https://img.icons8.com/?size=100&id=FBZG1TSLWn1Z&format=png&color=000000">
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Code+Pro&display=swap" rel="stylesheet">
+<script>
+  try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
+</script>
 <style>
   :root{--bg:#181715;--card:#1f1e1c;--line:#34332f;--text:#eeedea;--muted:#9b9a96;--head:#2b2a27}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -93,10 +94,30 @@ href="https://img.icons8.com/?size=100&id=FBZG1TSLWn1Z&format=png&color=000000">
   .modal::backdrop{background:#121212;backdrop-filter:none}
   .modal[open]::backdrop{animation:fade .6s ease}
   .modal.closing[open]::backdrop{animation:fadeOut .28s ease forwards}
+  :root{color-scheme:dark}
+  .topbar{gap:10px}
+  .theme-btn{font:normal 16px/1 sans-serif}
+  html.theming *{transition:background-color .4s ease,color .4s ease,border-color .4s ease!important}
+  html[data-theme="light"]{color-scheme:light;--bg:#f7f6f3;--card:#fff;--line:#dedcd6;--text:#22211e;--muted:#66645e;--head:#eeece7}
+  [data-theme="light"] th{color:#55534d}
+  [data-theme="light"] .btn{border-color:#c9c7c0}
+  [data-theme="light"] .btn.primary{border-color:#bf4c55}
+  [data-theme="light"] .success{background:#e2f3e8;color:#17603a}
+  [data-theme="light"] #loader{background:#fdf5d8;border-color:#d9c46a}
+  [data-theme="light"] .info-btn{background:#fff;border-color:#c9c7c0}
+  [data-theme="light"] .info-btn:hover{background:#bf4c55;border-color:#bf4c55;color:#fff}
+  [data-theme="light"] .chart img{border:1px solid var(--line)}
+  [data-theme="light"] dialog{border-color:rgba(0,0,0,.12)}
+  [data-theme="light"] .modal{background:rgba(255,255,255,.94);box-shadow:0 30px 80px rgba(0,0,0,.18)}
+  [data-theme="light"] .modal::backdrop{background:#eceae5}
+  [data-theme="light"] .modal p,[data-theme="light"] .modal li{color:#45433e}
+  [data-theme="light"] .modal .sub{color:#a93640}
+  [data-theme="light"] .modal-img{background:#fff;border-bottom:1px solid var(--line)}
+  [data-theme="light"] .lightbox{background:#fff}
 </style>
 </head>
 <body>
-<div class="topbar"><button type="button" class="info-btn" id="infoBtn" aria-label="About this project" title="About this project">i</button></div>
+<div class="topbar"><button type="button" class="info-btn theme-btn" id="themeBtn"></button><button type="button" class="info-btn" id="infoBtn" aria-label="About this project" title="About this project">i</button></div>
 <main>
   <h1>DBSCAN Hotspot Explorer</h1>
   <p class="caption">Geospatial Street Incident Clustering and Analysis – Mumbai</p>
@@ -376,6 +397,26 @@ $("#infoBtn").onclick = () => {
 welcome.addEventListener("close", () => $("main").classList.remove("hiding"));
 
 openWelcome(); // show the popup every time the page is opened
+
+// Dark / light theme toggle (the choice is remembered in this browser)
+const themeBtn = $("#themeBtn"), root = document.documentElement;
+function labelTheme() {
+  const light = root.dataset.theme === "light";
+  themeBtn.textContent = light ? "☾" : "☀";
+  themeBtn.title = light ? "Switch to dark theme" : "Switch to light theme";
+  themeBtn.setAttribute("aria-label", themeBtn.title);
+}
+let themeTimer;
+themeBtn.onclick = () => {
+  const next = root.dataset.theme === "light" ? "dark" : "light";
+  root.classList.add("theming");
+  root.dataset.theme = next;
+  clearTimeout(themeTimer);
+  themeTimer = setTimeout(() => root.classList.remove("theming"), 450);
+  try { localStorage.setItem("theme", next); } catch (e) {}
+  labelTheme();
+};
+labelTheme();
 
 // Entrance animation after "Explore Project": each block slides in as it comes into view
 function revealPage() {
