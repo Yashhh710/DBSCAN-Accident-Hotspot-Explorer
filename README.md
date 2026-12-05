@@ -21,8 +21,8 @@ The project applies the **Haversine distance metric** to geographical coordinate
 
 | Resource | Link |
 |:---:|:---:|
-| Project Showcase | [Open Website](https://yashhh710.github.io/DBSCAN-Hotspot-Explorer/) |
-| GitHub Repository | [View Source Code](https://github.com/Yashhh710/DBSCAN-Hotspot-Explorer) |
+| Project Showcase | [Open Website](https://yashhh710.github.io/DBSCAN-Accident-Hotspot-Explorer/) |
+| GitHub Repository | [View Source Code](https://github.com/Yashhh710/DBSCAN-Accident-Hotspot-Explorer) |
 | Jupyter Notebook | [DBSCAN Analysis](notebooks/DBSCAN_Analysis.ipynb) |
 
 </div>
