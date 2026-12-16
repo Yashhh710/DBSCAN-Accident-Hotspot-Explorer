@@ -37,6 +37,30 @@ st.markdown(
         border: 1px solid rgba(128, 128, 128, 0.2);
         padding: 0.85rem 1rem;
         border-radius: 0.6rem;
+        transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+    div[data-testid="stMetric"]:hover {
+        transform: translateY(-2px);
+        border-color: rgba(128, 128, 128, 0.4);
+    }
+    .stButton > button {
+        transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+    }
+    .stButton > button:hover {
+        transform: translateY(-1px);
+    }
+    @keyframes dialogFadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(8px) scale(0.98);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+    }
+    div[data-testid="stDialog"] div[role="dialog"] {
+        animation: dialogFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .legend-box {
         padding: 0.75rem 1rem;
@@ -44,6 +68,35 @@ st.markdown(
         border: 1px solid rgba(128, 128, 128, 0.25);
         background-color: rgba(128, 128, 128, 0.06);
         font-size: 0.9rem;
+    }
+    /* Upload section: clean dashed dropzone that follows the active theme */
+    section[data-testid="stFileUploaderDropzone"] {
+        border: 1.5px dashed rgba(128, 128, 128, 0.45);
+        border-radius: 0.75rem;
+        background-color: rgba(128, 128, 128, 0.05);
+        padding: 1.1rem 1rem;
+    }
+    section[data-testid="stFileUploaderDropzone"]:hover {
+        border-color: rgba(128, 128, 128, 0.75);
+    }
+    .upload-title {
+        font-size: 1.05rem;
+        font-weight: 600;
+        margin-bottom: 0.1rem;
+    }
+    .upload-sub {
+        font-size: 0.88rem;
+        opacity: 0.7;
+        margin-bottom: 0.6rem;
+    }
+    .dataset-pill {
+        display: inline-block;
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        border: 1px solid rgba(128, 128, 128, 0.35);
+        background-color: rgba(128, 128, 128, 0.08);
+        font-size: 0.85rem;
+        word-break: break-all;
     }
     </style>
     """,
@@ -87,10 +140,8 @@ def detect_columns(df: pd.DataFrame) -> Dict[str, Optional[str]]:
     }
 
 
-@st.cache_data
-def load_and_validate_data(path: str) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Optional[str]], Dict[str, int]]:
-    """Load CSV, validate coordinates, and report excluded records."""
-    raw_df = pd.read_csv(path)
+def validate_dataframe(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Optional[str]], Dict[str, int]]:
+    """Detect columns, validate coordinates, and report excluded records for any DataFrame."""
     col_map = detect_columns(raw_df)
 
     stats = {
@@ -123,6 +174,25 @@ def load_and_validate_data(path: str) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[
     return raw_df, valid_df, col_map, stats
 
 
+@st.cache_data
+def load_and_validate_data(path: str) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Optional[str]], Dict[str, int]]:
+    """Load the default CSV from disk (cached), validate coordinates, and report excluded records."""
+    return validate_dataframe(pd.read_csv(path))
+
+
+def load_uploaded_data(file_bytes: bytes) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, Optional[str]], Dict[str, int]]:
+    """Parse and validate an uploaded CSV from raw bytes (intentionally not cached)."""
+    last_exc: Optional[Exception] = None
+    for encoding in ("utf-8-sig", "latin-1"):
+        try:
+            raw_df = pd.read_csv(io.BytesIO(file_bytes), encoding=encoding)
+            return validate_dataframe(raw_df)
+        except UnicodeDecodeError as exc:
+            last_exc = exc
+            continue
+    raise ValueError(f"Could not decode the file as UTF-8 or Latin-1 text ({last_exc}).")
+
+
 def run_dbscan(df: pd.DataFrame, lat_col: str, lon_col: str, eps_km: float, min_samples: int) -> np.ndarray:
     """Run Scikit-learn DBSCAN with Haversine distance on radian coordinates."""
     coords_rad = np.radians(df[[lat_col, lon_col]].to_numpy())
@@ -137,6 +207,7 @@ def evaluate_dbscan_grid(
     lon_col: str,
     current_eps: float,
     current_min_samples: int,
+    progress_callback=None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Evaluate DBSCAN parameter combinations and build k_evaluation & model_comparison DataFrames."""
     coords_rad = np.radians(df[[lat_col, lon_col]].to_numpy())
@@ -148,7 +219,7 @@ def evaluate_dbscan_grid(
         combos.append((round(current_eps, 4), int(current_min_samples)))
 
     rows = []
-    for eps_val, ms_val in combos:
+    for combo_idx, (eps_val, ms_val) in enumerate(combos, start=1):
         t0 = time.perf_counter()
         eps_rad = eps_val / EARTH_RADIUS_KM
         lbls = DBSCAN(eps=eps_rad, min_samples=ms_val, metric="haversine", algorithm="ball_tree").fit_predict(coords_rad)
@@ -181,6 +252,8 @@ def evaluate_dbscan_grid(
                 "execution_time_sec": round(elapsed, 4),
             }
         )
+        if progress_callback is not None:
+            progress_callback(combo_idx, len(combos))
 
     eval_df = pd.DataFrame(rows)
     comp_df = eval_df.copy()
@@ -205,6 +278,7 @@ def generate_ml_exports(
     eps_km: float,
     min_samples: int,
     output_dir: str = "outputs",
+    progress_callback=None,
 ) -> Tuple[Dict[str, pd.DataFrame], bytes]:
     """Generate all 8 CSV files in outputs/ (UTF-8 with BOM for Excel) and a ZIP archive."""
     os.makedirs(output_dir, exist_ok=True)
@@ -214,7 +288,21 @@ def generate_ml_exports(
     clusters_only_df = clustered_df[clustered_df["cluster"] != -1].copy().reset_index(drop=True)
     noise_only_df = clustered_df[clustered_df["cluster"] == -1].copy().reset_index(drop=True)
 
-    k_eval_df, model_comp_df = evaluate_dbscan_grid(clustered_df, lat_col, lon_col, eps_km, min_samples)
+    n_files = 8
+    grid_state = {"total": 0}
+
+    def _grid_progress(done: int, total: int) -> None:
+        grid_state["total"] = total
+        if progress_callback is not None:
+            progress_callback(
+                f"Evaluating DBSCAN configuration {done} of {total} on {len(clustered_df):,} records",
+                done,
+                total + n_files,
+            )
+
+    k_eval_df, model_comp_df = evaluate_dbscan_grid(
+        clustered_df, lat_col, lon_col, eps_km, min_samples, progress_callback=_grid_progress
+    )
 
     # Reproducible 80/20 partition (documented as optional for unsupervised DBSCAN)
     shuffled = clustered_df.sample(frac=1.0, random_state=42).reset_index(drop=True)
@@ -238,10 +326,16 @@ def generate_ml_exports(
 
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for filename, df_out in exports.items():
+        for file_idx, (filename, df_out) in enumerate(exports.items(), start=1):
             file_path = os.path.join(output_dir, filename)
             df_out.to_csv(file_path, index=False, encoding="utf-8-sig")
             zf.write(file_path, arcname=filename)
+            if progress_callback is not None:
+                progress_callback(
+                    f"Writing file {file_idx} of {n_files}: {filename}",
+                    grid_state["total"] + file_idx,
+                    grid_state["total"] + n_files,
+                )
 
     zip_path = os.path.join(output_dir, "dbscan_results.zip")
     with open(zip_path, "wb") as f:
@@ -270,6 +364,7 @@ def build_folium_map(
     col_map: Dict[str, Optional[str]],
     cluster_colors: Dict[int, str],
     map_theme: str,
+    progress_callback=None,
 ) -> folium.Map:
     """Build interactive Folium map of Mumbai with cluster and noise markers."""
     lat_col = col_map["latitude"]
@@ -280,7 +375,10 @@ def build_folium_map(
     tiles = "CartoDB dark_matter" if map_theme == "Dark" else "OpenStreetMap"
     m = folium.Map(location=[center_lat, center_lon], zoom_start=11, tiles=tiles, control_scale=True)
 
-    for _, row in df.iterrows():
+    total_rows = len(df)
+    for row_idx, (_, row) in enumerate(df.iterrows(), start=1):
+        if progress_callback is not None and (row_idx % 250 == 0 or row_idx == total_rows):
+            progress_callback(row_idx, total_rows)
         cid = int(row["cluster"])
         color = cluster_colors.get(cid, "#7f8c8d")
         is_noise = cid == -1
@@ -316,23 +414,137 @@ def build_folium_map(
     return m
 
 
-# ---------------- Header ----------------
-st.title("DBSCAN Hotspot Explorer")
-st.caption("Geospatial Street Incident Clustering and Analysis – Mumbai")
-
-dataset_path = find_dataset_path()
-if dataset_path is None:
-    st.error(
-        "Dataset not found. Please place `incident_reports.csv` in `dataset/incident_reports.csv` "
-        "or in the project root directory."
+# ---------------- Upload Dialog ----------------
+@st.dialog("Upload Your Data")
+def upload_data_dialog() -> None:
+    """Modal popup for uploading a custom CSV incident dataset."""
+    st.markdown(
+        "Drag and drop your own incident CSV to analyse it with the same dashboard. "
+        "Latitude, longitude, ID, type, date, time and area columns are detected automatically."
     )
-    st.stop()
+    uploaded_file = st.file_uploader(
+        "Upload incident dataset (CSV)",
+        type=["csv"],
+        accept_multiple_files=False,
+        key="dialog_uploaded_csv",
+        help="CSV file with at least latitude and longitude columns.",
+        label_visibility="collapsed",
+    )
 
-try:
-    raw_df, valid_df, col_map, load_stats = load_and_validate_data(dataset_path)
-except Exception as exc:
-    st.error(f"Failed to read dataset `{dataset_path}`: {exc}")
-    st.stop()
+    if uploaded_file is not None:
+        file_meta = (uploaded_file.name, uploaded_file.size)
+        try:
+            file_bytes = uploaded_file.getvalue()
+            if not file_bytes:
+                st.error(f"`{uploaded_file.name}` is empty. Please upload a non-empty CSV file.")
+            else:
+                up_raw, up_valid, up_col_map, up_stats = load_uploaded_data(file_bytes)
+                if up_raw.empty:
+                    st.error(f"`{uploaded_file.name}` has no rows. Please upload a CSV with incident records.")
+                elif up_col_map["latitude"] is None or up_col_map["longitude"] is None:
+                    st.warning(
+                        f"`{uploaded_file.name}` does not contain individual **latitude** and **longitude** columns "
+                        "(e.g., it may be an aggregate accident statistics table). "
+                        "DBSCAN geospatial clustering requires coordinate columns.\n\n"
+                        f"**Columns found:** `{', '.join(map(str, up_raw.columns))}`"
+                    )
+                elif up_valid.empty:
+                    st.error(
+                        f"`{uploaded_file.name}` has no valid coordinate records "
+                        f"({up_stats['missing_coords']} missing, {up_stats['out_of_range_coords']} out of range)."
+                    )
+                else:
+                    st.success(
+                        f"Validated `{uploaded_file.name}`: **{len(up_valid):,}** valid records "
+                        f"out of **{up_stats['total_raw']:,}** total "
+                        f"({up_stats['missing_coords'] + up_stats['out_of_range_coords']:,} excluded)."
+                    )
+                    if st.button("Submit & Analyze", type="primary", width="stretch", key="submit_upload"):
+                        st.session_state["last_uploaded_meta"] = file_meta
+                        st.session_state["uploaded_csv_name"] = uploaded_file.name
+                        st.session_state["uploaded_csv_bytes"] = file_bytes
+                        st.session_state["dataset_version"] = st.session_state.get("dataset_version", 0) + 1
+                        st.rerun(scope="app")
+        except pd.errors.EmptyDataError:
+            st.error(f"`{uploaded_file.name}` is empty or has no readable columns.")
+        except Exception as exc:
+            st.error(f"Could not read `{uploaded_file.name}`: {exc}")
+
+    if st.session_state.get("uploaded_csv_bytes") is not None:
+        st.caption(f"Currently active: `{st.session_state.get('uploaded_csv_name')}`")
+        if st.button("Reset to Default Dataset", width="stretch"):
+            st.session_state.pop("uploaded_csv_name", None)
+            st.session_state.pop("uploaded_csv_bytes", None)
+            st.session_state.pop("last_uploaded_meta", None)
+            st.session_state["dataset_version"] = st.session_state.get("dataset_version", 0) + 1
+            st.rerun(scope="app")
+
+
+# ---------------- Header ----------------
+header_col, action_col = st.columns([6, 1.5], vertical_alignment="center")
+with header_col:
+    st.title("DBSCAN Hotspot Explorer")
+    st.caption("Geospatial Street Incident Clustering and Analysis – Mumbai")
+with action_col:
+    if st.button("Upload Data", type="primary", use_container_width=True):
+        upload_data_dialog()
+
+raw_df = valid_df = None
+col_map: Dict[str, Optional[str]] = {}
+load_stats: Dict[str, int] = {}
+dataset_name = "incident_reports.csv (default)"
+using_upload = False
+upload_error: Optional[str] = None
+
+uploaded_name: Optional[str] = st.session_state.get("uploaded_csv_name")
+uploaded_bytes: Optional[bytes] = st.session_state.get("uploaded_csv_bytes")
+
+# Try the uploaded dataset first; any problem falls back to the default dataset.
+if uploaded_bytes is not None and uploaded_name is not None:
+    try:
+        up_raw, up_valid, up_col_map, up_stats = load_uploaded_data(uploaded_bytes)
+        if up_raw.empty:
+            upload_error = f"`{uploaded_name}` is empty. Please upload a CSV with incident records."
+        elif up_col_map["latitude"] is None or up_col_map["longitude"] is None:
+            upload_error = (
+                f"`{uploaded_name}` is missing latitude/longitude columns. "
+                f"Columns found: {list(up_raw.columns)}"
+            )
+        elif up_valid.empty:
+            upload_error = (
+                f"`{uploaded_name}` has no valid coordinate records "
+                f"({up_stats['missing_coords']} missing, {up_stats['out_of_range_coords']} out of range)."
+            )
+        else:
+            raw_df, valid_df, col_map, load_stats = up_raw, up_valid, up_col_map, up_stats
+            dataset_name = uploaded_name
+            using_upload = True
+    except pd.errors.EmptyDataError:
+        upload_error = f"`{uploaded_name}` is empty or has no readable columns."
+    except Exception as exc:
+        upload_error = f"`{uploaded_name}` is not a valid CSV file: {exc}"
+
+# Fall back to the default dataset when nothing (valid) was uploaded.
+if not using_upload:
+    dataset_path = find_dataset_path()
+    if dataset_path is None:
+        if upload_error:
+            st.error(upload_error)
+        st.error(
+            "Dataset not found. Please place `incident_reports.csv` in `dataset/incident_reports.csv` "
+            "or in the project root directory, or upload a CSV above."
+        )
+        st.stop()
+
+    try:
+        raw_df, valid_df, col_map, load_stats = load_and_validate_data(dataset_path)
+    except Exception as exc:
+        st.error(f"Failed to read dataset `{dataset_path}`: {exc}")
+        st.stop()
+    dataset_name = f"{os.path.basename(dataset_path)} (default)"
+
+    if upload_error:
+        st.error(f"Upload rejected: {upload_error} Showing the default dataset instead.")
 
 if raw_df.empty:
     st.error("The dataset is empty. Please provide a valid CSV with incident records.")
@@ -340,7 +552,7 @@ if raw_df.empty:
 
 if col_map["latitude"] is None or col_map["longitude"] is None:
     st.error(
-        f"Required coordinate columns (latitude/longitude) were not found in `{dataset_path}`. "
+        f"Required coordinate columns (latitude/longitude) were not found in `{dataset_name}`. "
         f"Available columns: {list(raw_df.columns)}"
     )
     st.stop()
@@ -349,7 +561,37 @@ if valid_df.empty:
     st.error("No valid coordinate records remain after validation.")
     st.stop()
 
+excluded_total = load_stats["missing_coords"] + load_stats["out_of_range_coords"]
+
+# Upload status summary (only when a custom dataset is active)
+if using_upload:
+    st.success(f"Upload successful: `{dataset_name}` is now the active dataset.")
+    u1, u2, u3 = st.columns(3)
+    u1.metric("Total Records", f"{load_stats['total_raw']:,}")
+    u2.metric("Valid Records", f"{len(valid_df):,}")
+    u3.metric("Excluded Records", f"{excluded_total:,}")
+    if excluded_total > 0:
+        st.warning(
+            f"Excluded {load_stats['missing_coords']} rows with missing coordinates and "
+            f"{load_stats['out_of_range_coords']} rows with out-of-range coordinates "
+            "(latitude must be -90 to 90, longitude -180 to 180)."
+        )
+    with st.expander("Detected columns"):
+        st.table(
+            pd.DataFrame(
+                {
+                    "Field": [k.replace("_", " ").title() for k in col_map],
+                    "Matched column": [v if v is not None else "— not found —" for v in col_map.values()],
+                }
+            )
+        )
+
 # ---------------- Sidebar: B. DBSCAN Controls ----------------
+st.sidebar.subheader("Current Dataset")
+st.sidebar.markdown(f"<span class='dataset-pill'>{dataset_name}</span>", unsafe_allow_html=True)
+st.sidebar.caption("Custom upload" if using_upload else "Default dataset")
+st.sidebar.markdown("---")
+
 st.sidebar.header("DBSCAN Controls")
 eps_km = st.sidebar.slider(
     "Epsilon (Radius in km)",
@@ -371,10 +613,9 @@ map_theme = st.sidebar.radio("Map Theme", ["Light", "Dark"], index=0, horizontal
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Dataset Validation")
-st.sidebar.write(f"**Source:** `{dataset_path}`")
+st.sidebar.write(f"**Source:** `{dataset_name}`")
 st.sidebar.write(f"**Total Rows:** {load_stats['total_raw']}")
 st.sidebar.write(f"**Valid Rows:** {len(valid_df)}")
-excluded_total = load_stats["missing_coords"] + load_stats["out_of_range_coords"]
 st.sidebar.write(f"**Excluded Rows:** {excluded_total}")
 if excluded_total > 0:
     st.sidebar.warning(
@@ -414,7 +655,17 @@ cluster_colors = get_cluster_palette(set(labels))
 map_col, legend_col = st.columns([4, 1])
 with map_col:
     try:
-        folium_map = build_folium_map(clustered_df, col_map, cluster_colors, map_theme)
+        map_bar = None
+        map_progress_cb = None
+        if len(clustered_df) > 2000:  # only show a progress bar for large datasets
+            map_bar = st.progress(0.0, text=f"Plotting 0 of {len(clustered_df):,} incidents on the map")
+
+            def map_progress_cb(done: int, total: int) -> None:
+                map_bar.progress(done / total, text=f"Plotting {done:,} of {total:,} incidents on the map")
+
+        folium_map = build_folium_map(clustered_df, col_map, cluster_colors, map_theme, progress_callback=map_progress_cb)
+        if map_bar is not None:
+            map_bar.empty()
         st_folium(folium_map, width=None, height=520, returned_objects=[])
     except Exception as exc:
         st.error(f"Map rendering error: {exc}")
@@ -533,8 +784,35 @@ st.caption(
     "Note: DBSCAN is unsupervised; train/test partitions are optional reproducible splits for independent comparison."
 )
 
+export_key = (st.session_state.get("dataset_version", 0), dataset_name, float(eps_km), int(min_samples))
+
+# Default dataset: exports are generated automatically (as before).
+# Uploaded dataset: nothing from a previous dataset is shown; exports are generated on request.
+if using_upload and st.session_state.get("exports_requested_key") != export_key:
+    st.info(
+        f"Exports for `{dataset_name}` have not been generated yet. "
+        "Generating all 8 CSV files can take a while on large datasets."
+    )
+    if st.button("Generate ML Results & CSV Exports", type="primary", key="generate_exports"):
+        st.session_state["exports_requested_key"] = export_key
+        st.rerun()
+    st.stop()
+
 try:
-    exports_dict, zip_bytes = generate_ml_exports(raw_df, clustered_df, col_map, eps_km, min_samples)
+    cached = st.session_state.get("exports_cache")
+    if cached is not None and cached[0] == export_key:
+        exports_dict, zip_bytes = cached[1], cached[2]
+    else:
+        export_bar = st.progress(0.0, text=f"Preparing exports for {len(clustered_df):,} records...")
+
+        def export_progress_cb(label: str, done: int, total: int) -> None:
+            export_bar.progress(min(done / total, 1.0), text=f"{label}  ({int(done / total * 100)}% complete)")
+
+        exports_dict, zip_bytes = generate_ml_exports(
+            raw_df, clustered_df, col_map, eps_km, min_samples, progress_callback=export_progress_cb
+        )
+        export_bar.empty()
+        st.session_state["exports_cache"] = (export_key, exports_dict, zip_bytes)
     st.success(f"All {len(exports_dict)} CSV exports and `dbscan_results.zip` are ready in `outputs/`.")
 
     ex1, ex2, ex3, ex4 = st.columns(4)
